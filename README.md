@@ -38,6 +38,8 @@ Drive the app by hand, from scripts or with `adb`. Run Compose, Espresso and UiA
 apksim --instrument app-debug-androidTest.apk app-debug.apk
 ```
 
+On Windows, run the Linux image through Docker Desktop with `apksim.ps1` (headless runs, tests, and `serve` in a browser): see [docs/windows.md](docs/windows.md).
+
 The first launch builds a startup cache in the background. See the [quick start](https://apksim.dev/latest/quickstart/), [installation options](https://apksim.dev/latest/installation/) and [Linux image](https://apksim.dev/latest/linux-and-docker/) for CI.
 
 ## Speed up Android tests in CI
