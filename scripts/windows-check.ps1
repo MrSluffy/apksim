@@ -56,7 +56,7 @@ Set-Content -LiteralPath (Join-Path $Cwd 'app.apk') -Value 'x'
 Set-Content -LiteralPath (Join-Path $Cwd 'test.apk') -Value 'x'
 Set-Content -LiteralPath (Join-Path $Outside 'other.apk') -Value 'x'
 # Names that are also -e's key and a value the tests use: an operand that matches them must stay as typed.
-New-Item -ItemType Directory -Force -Path (Join-Path $Cwd 'class') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $Cwd 'class'), (Join-Path $Cwd 'tablet') | Out-Null
 $Copy = Join-Path $Cwd 'apksim.ps1'
 Copy-Item -LiteralPath $Script -Destination $Copy
 
@@ -156,6 +156,26 @@ Invoke-Case '-e operands that match local paths stay literal' `
   @('img:test', '/work/app.apk', '/work/test.apk', '-e', 'class', 'class', '-e', 'package', 'app.apk') `
   { param($g) -not ($g | Where-Object { $_ -like '/mnt/*' -or $_ -eq '/work/class' }) }
 
+# 5b. the operand of an option that takes a word or a pattern is literal: a folder named tablet here is not a mount, and
+# a backslash in a regex is not a path separator (id=\d+ was /work/id=/d+, and the failure bundles kept the text)
+$notPath = { param($g) -not ($g | Where-Object { $_ -like '/mnt/*' -or $_ -eq '/work/tablet' -or $_ -like '/work/id=*' -or $_ -like '/work/com/*' }) }
+$bundleHead = @('img:test', '/work/app.apk', '/work/test.apk', '--bundles', 'results', '--')
+Invoke-Case '--bundles-redact tablet stays literal (a folder tablet is here)' `
+  @('instrument', 'app.apk', 'test.apk', '--bundles', 'results', '--', '--bundles-redact', 'tablet') `
+  ($bundleHead + @('--bundles-redact', 'tablet')) $notPath
+Invoke-Case '--bundles-redact id=\d+ stays literal' `
+  @('instrument', 'app.apk', 'test.apk', '--bundles', 'results', '--', '--bundles-redact', 'id=\d+') `
+  ($bundleHead + @('--bundles-redact', 'id=\d+')) $notPath
+Invoke-Case '--isolate-classes com\.example\.SlowTest stays literal' `
+  @('instrument', 'app.apk', 'test.apk', '--isolate-classes', 'com\.example\.SlowTest') `
+  @('img:test', '/work/app.apk', '/work/test.apk', '--isolate-classes', 'com\.example\.SlowTest') $notPath
+Invoke-Case '--device tablet stays literal (a folder tablet is here)' @('instrument', 'app.apk', 'test.apk', '--', '--device', 'tablet') `
+  @('img:test', '/work/app.apk', '/work/test.apk', '--', '--device', 'tablet') $notPath
+Invoke-CommandCase '-Command: patterns and device after the quoted separator, --xml still translated' `
+  "& '$Script' instrument app.apk test.apk --xml out4\junit.xml --isolate-classes 'com\.example\.SlowTest' '--' --bundles-redact 'id=\d+' --bundles-redact tablet --device tablet" `
+  @('img:test', '/work/app.apk', '/work/test.apk', '--xml', '/work/out4/junit.xml', '--isolate-classes', 'com\.example\.SlowTest', '--', '--bundles-redact', 'id=\d+', '--bundles-redact', 'tablet', '--device', 'tablet') `
+  { param($g) (& $notPath $g) -and (Test-Path (Join-Path $Cwd 'out4')) }
+
 # 6. one port: apksim's own form is the wrapper's -Port; what the wrapper sets for itself is refused
 $serve9000 = @('img:test', 'serve', '--bind', '0.0.0.0', '--port', '9000', '--token', '/state/serve-token')
 $onePort = { param($g) ($g -contains '127.0.0.1:9000:9000') -and -not ($g -contains '127.0.0.1:8080:8080') -and (@($g | Where-Object { $_ -eq '--port' }).Count -eq 1) }
@@ -163,6 +183,11 @@ Invoke-Case 'serve --port N is -Port N' @('serve', '--port', '9000') $serve9000 
 Invoke-Case 'serve --port=N is -Port N' @('serve', '--port=9000') $serve9000 $onePort
 Invoke-Case 'serve -Port N and --port N agree' @('serve', '-Port', '9000', '--port', '9000') $serve9000 $onePort
 Invoke-Refused 'serve -Port and --port name different ports' @('serve', '-Port', '9100', '--port', '9200') '*different ports*'
+Invoke-Case 'serve -Port twice with the same port' @('serve', '-Port', '9000', '-Port', '9000') $serve9000 $onePort
+Invoke-Refused 'serve -Port twice with different ports' @('serve', '-Port', '9000', '-Port', '9100') '*different ports*'
+Invoke-Refused 'serve -Apps twice' @('serve', '-Apps', 'app.apk', '-Apps', 'test.apk') '*-Apps*once*'
+Invoke-Case 'serve -Apps and --apps are two catalogs' @('serve', '-Apps', (Join-Path $Outside 'other.apk'), '--apps', 'app.apk') `
+  @('img:test', 'serve', '--bind', '0.0.0.0', '--port', '8080', '--token', '/state/serve-token', '--apps', '/mnt/1/other.apk', '--apps', '/work/app.apk')
 Invoke-Refused 'serve --port without a number' @('serve', '--port') '*port*number*'
 Invoke-Refused 'serve --port abc' @('serve', '--port', 'abc') '*port*number*'
 Invoke-Refused 'serve --bind' @('serve', '--bind', '127.0.0.1') '*--bind*'

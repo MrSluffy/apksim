@@ -24,6 +24,9 @@ tests, and `apksim serve` gives an interactive session in your browser. There is
 
 - **Arguments.** Only `-Port` and `-Apps` are read by the script. Everything else, including `-e`, `-v` and `--`, goes to
   apksim unchanged. Both operands of `-e` stay as typed, also when one names a file or folder in the current folder.
+  So does the operand of an option that takes a word, a number or a pattern (`--device tablet`, `--bundles-redact 'id=\d+'`,
+  `--isolate-classes`, `--network-redact` and the like, listed as `$LiteralOptions` in `apksim.ps1`), also after `--`: a
+  folder named `tablet` is not mounted, and a backslash in a regex is not read as a path separator.
 - **At a PowerShell prompt, quote what PowerShell reads itself.** Unquoted, `a.B,c.D` is a list (Docker gets
   `a.B c.D`) and a bare `--` is dropped:
 
@@ -38,8 +41,9 @@ tests, and `apksim serve` gives an interactive session in your browser. There is
   current folder has its folder mounted read-only at `/mnt/N`. Paths in the current folder are translated whether or
   not they exist yet (`out\app.png` becomes `/work/out/app.png`).
 - **One port.** `-Port N`, `serve --port N` and `control --control N` are the same setting: the port the container uses
-  and the one published on `127.0.0.1`. Two different ports are refused. `serve --bind` and `--token`, and `control
-  --control-bind`, are set by the script and refused.
+  and the one published on `127.0.0.1`. Two different ports are refused (`-Port` twice, or `-Port` with `--port`).
+  `serve --bind` and `--token`, and `control --control-bind`, are set by the script and refused. `-Apps` is given once:
+  add more catalogs with `--apps`.
 - **Outputs.** The values of `--shot` and `--xml` must be under the current folder; their parent folder is created.
   Run from the folder the output should go to. `--shot=PATH` is passed on as `--shot PATH`: the launcher takes an
   option's value as a separate argument only.
@@ -56,7 +60,9 @@ tests, and `apksim serve` gives an interactive session in your browser. There is
 
 On Windows x64, Docker Desktop 27.5.1 (WSL2), Windows PowerShell 5.1: a headless run with `--shot`, `serve` (including
 `--port` and a read-only `/work`) with a catalog folder and an uploaded APK, and `control` (a write to `apksim.ps1`
-from inside the container fails, a write elsewhere in `/work` works). `scripts/windows-check.ps1` checks the arguments
+from inside the container fails, a write elsewhere in `/work` works). The arguments the script gave for
+`--bundles-redact tablet` and `--bundles-redact 'id=\d+'` (with a folder named `tablet` here) were run through
+`instrument.py`'s redaction in the image: both patterns redacted their text. `scripts/windows-check.ps1` checks the arguments
 the script gives docker, against a stand-in for docker, from `-File` and from `-Command` on Windows PowerShell 5.1 and
 PowerShell 7 in CI (`.github/workflows/windows-wrapper.yml`). `instrument` and `pull` have not been run against a real
 Docker engine. Windows on ARM and Podman are not tried.
@@ -72,6 +78,9 @@ Docker engine. Windows on ARM and Podman are not tried.
 - The macOS-only commands in the README (menu bar, `--window`, `apksim os`, Beam) are not available.
 - Files on `C:` are read through Docker Desktop's file sharing: put large APK sets in the WSL2 filesystem if I/O is slow.
 - PowerShell 5.1 passes arguments with embedded double quotes to a program badly; avoid them.
+- The operand of an option that is not in `$LiteralOptions` (`apksim.ps1`) is read as a path when it names a file or
+  folder in the current folder, or contains a backslash, and is then rewritten for the container. For such an option,
+  do not run in a folder that has an entry named like the operand, and give a pattern without backslashes.
 
 A native Windows port (Win32 window, D3D/Vulkan graphics in place of Metal, Media Foundation in place of
 VideoToolbox, and a Windows version of the ELF loader and bionic shim) is a separate, much larger project.

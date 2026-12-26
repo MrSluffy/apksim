@@ -15,7 +15,8 @@
   what PowerShell would read itself: a.B,c.D is a list and a bare -- is dropped, so write
     .\apksim.ps1 instrument app.apk test.apk -e class 'a.B,c.D' '--' --device tablet
   (powershell -File, and a call from cmd, need no quoting). Both operands of -e stay as typed, also when one names a
-  file or folder here.
+  file or folder here, and so does the operand of an option that takes a word, number or pattern (--device,
+  --bundles-redact, --isolate-classes...: $LiteralOptions below), also after a '--'.
   One port: -Port N, `serve --port N` and `control --control N` are the same thing (two different ports are refused).
   --bind and --token for serve, and --control-bind for control, are set here and refused.
 
@@ -36,6 +37,16 @@ $CacheVolume = if ($env:APKSIM_CACHE_VOLUME) { $env:APKSIM_CACHE_VOLUME } else {
 $CacheMount = '/opt/apksim/work/cache'
 # Options whose value is a file the app writes: translated whether or not it exists yet, and under the current folder.
 $OutputOptions = @('--shot', '--xml')
+# Options whose one operand is a word, a number or a pattern, never a path. It is passed as typed: a folder here named like
+# the operand (tablet) is not a mount, and a backslash in a regex (id=\d+) is not a path separator. -e takes two operands
+# and is handled on its own. What is not listed here is read as a path when it names a file or folder here or has a
+# backslash: the launcher's value options are `grep -E "^\s+--[a-z-]+\).*shift 2" apksim`, instrument.py's `add_argument`.
+$LiteralOptions = @(
+  '--bundles-redact', '--bundles-on', '--bundles-max', '--isolate-classes', '--device', '--appearance', '--locale',
+  '--timezone', '--activity', '--permissions', '--feature', '--skip-library', '--window', '--network-redact',
+  '--network-match', '--network-ignore-query', '--network-ignore-header', '--network-host', '--ignore', '--diff',
+  '--shard-label', '--source-prefix', '--order', '--record', '--record-format'
+)
 
 # -Port and -Apps are the only arguments read here; everything else is kept as it came.
 $Port = 0
@@ -44,10 +55,15 @@ $Rest = New-Object System.Collections.Generic.List[string]
 for ($i = 0; $i -lt $args.Count; $i++) {
   $a = [string]$args[$i]
   if ($a -ieq '-Port' -and $i + 1 -lt $args.Count) {
-    $Port = [int]$args[++$i]
-    if ($Port -lt 1 -or $Port -gt 65535) { throw "-Port needs a port number (1-65535), not '$Port'." }
+    $n = [int]$args[++$i]
+    if ($n -lt 1 -or $n -gt 65535) { throw "-Port needs a port number (1-65535), not '$n'." }
+    if ($Port -ne 0 -and $Port -ne $n) { throw "-Port $Port and -Port $n name different ports." }
+    $Port = $n
   }
-  elseif ($a -ieq '-Apps' -and $i + 1 -lt $args.Count) { $Apps = [string]$args[++$i] }
+  elseif ($a -ieq '-Apps' -and $i + 1 -lt $args.Count) {
+    if ($Apps) { throw '-Apps is given once: add more catalogs with --apps (serve --apps takes a folder or file and repeats).' }
+    $Apps = [string]$args[++$i]
+  }
   else { $Rest.Add($a) }
 }
 $Cmd = if ($Rest.Count -gt 0) { $Rest[0] } else { '' }
@@ -169,6 +185,11 @@ function Convert-Arguments([string[]]$list) {
     if ($a -ceq '-e') {
       $out.Add($a)
       for ($k = 0; $k -lt 2 -and $i + 1 -lt $list.Count; $k++) { $out.Add($list[++$i]) }
+      continue
+    }
+    if ($LiteralOptions -ccontains $a) {   # also after a '--': the operand follows its option wherever that is
+      $out.Add($a)
+      if ($i + 1 -lt $list.Count) { $out.Add($list[++$i]) }
       continue
     }
     if ($a.StartsWith('-')) {
