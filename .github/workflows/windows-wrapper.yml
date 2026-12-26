@@ -32,6 +32,12 @@ jobs:
         shell: [powershell, pwsh]
     steps:
       - uses: actions/checkout@v4
-      - name: Check apksim.ps1 against a stand-in docker (${{ matrix.shell }})
-        shell: ${{ matrix.shell }}
+      # shell: cannot take a matrix value (actionlint rejects it), so each shell has a step of its own.
+      - name: Check apksim.ps1 against a stand-in docker (powershell)
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        run: ./scripts/windows-check.ps1
+      - name: Check apksim.ps1 against a stand-in docker (pwsh)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
         run: ./scripts/windows-check.ps1

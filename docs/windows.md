@@ -27,8 +27,11 @@ tests, and `apksim serve` gives an interactive session in your browser. There is
 - **Files.** The current folder is mounted read-write at `/work`, so the app can write anywhere in it. An existing file
   or folder outside it has its folder mounted read-only at `/mnt/N`. Paths in the current folder are translated whether
   or not they exist yet (`out\app.png` becomes `/work/out/app.png`).
-- **Outputs.** The values of `--shot` and `--xml` (also as `--shot=PATH`) must be under the current folder; their parent
-  folder is created. Run from the folder the output should go to.
+- **Outputs.** The values of `--shot` and `--xml` must be under the current folder; their parent folder is created.
+  Run from the folder the output should go to. `--shot=PATH` is passed on as `--shot PATH`: the launcher takes an
+  option's value as a separate argument only.
+- **Order.** Put apksim's options before the APK (`.\apksim.ps1 --headless app.apk`): the launcher rejects an APK that
+  is followed by options.
 - `serve` binds to loopback only and requires a token. The script creates it once in
   `%LOCALAPPDATA%\apksim\serve-token` and opens the page with it. Treat it as a password.
 - Translated classes and app data persist in the Docker volume `apksim-cache`

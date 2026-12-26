@@ -76,8 +76,8 @@ Invoke-Case '--shot out\app.png' @('--headless', '--shot', 'out\app.png', 'app.a
   @('img:test', '--headless', '--shot', '/work/out/app.png', '/work/app.apk') { param($g) Test-Path (Join-Path $Cwd 'out') }
 Invoke-Case '--xml deep\dir\junit.xml' @('instrument', 'app.apk', 'test.apk', '--xml', 'deep\dir\junit.xml') `
   @('img:test', '/work/app.apk', '/work/test.apk', '--xml', '/work/deep/dir/junit.xml') { param($g) Test-Path (Join-Path $Cwd 'deep\dir') }
-Invoke-Case '--shot=out2\a.png' @('--shot=out2\a.png', 'app.apk') `
-  @('img:test', '--shot=/work/out2/a.png', '/work/app.apk') { param($g) Test-Path (Join-Path $Cwd 'out2') }
+Invoke-Case '--shot=out2\a.png is split in two' @('--shot=out2\a.png', 'app.apk') `
+  @('img:test', '--shot', '/work/out2/a.png', '/work/app.apk') { param($g) Test-Path (Join-Path $Cwd 'out2') }
 Invoke-Case 'absolute output under cwd' @('--shot', (Join-Path $Cwd 'abs\a.png'), 'app.apk') `
   @('img:test', '--shot', '/work/abs/a.png', '/work/app.apk')
 

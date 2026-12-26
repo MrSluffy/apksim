@@ -3,7 +3,7 @@
   apksim on Windows: runs the Linux image in Docker Desktop (WSL2 backend), headless.
 
 .DESCRIPTION
-  .\apksim.ps1 app.apk [apksim options]            run an APK headless (e.g. --exit-after-first-frame --shot out\app.png)
+  .\apksim.ps1 [apksim options] app.apk            run an APK headless (e.g. --exit-after-first-frame --shot out\app.png)
   .\apksim.ps1 serve [-Apps DIR|FILE] [-Port N]    interactive session in your browser (apksim serve)
   .\apksim.ps1 instrument app.apk test.apk [opts]  run an androidTest suite (scripts/instrument.py), JUnit XML via --xml
   .\apksim.ps1 control APK [-Port N]               run an APK with the control channel published on 127.0.0.1
@@ -114,7 +114,9 @@ function Convert-Arguments([string[]]$list) {
     if ($a.StartsWith('-')) {
       $eq = $a.IndexOf('=')
       if ($eq -gt 0 -and ($OutputOptions -contains $a.Substring(0, $eq))) {
-        $out.Add($a.Substring(0, $eq + 1) + (Convert-Output $a.Substring($eq + 1)))
+        # The launcher takes --shot FILE only, not --shot=FILE: two arguments.
+        $out.Add($a.Substring(0, $eq))
+        $out.Add((Convert-Output $a.Substring($eq + 1)))
       } else {
         $out.Add($a)
       }
