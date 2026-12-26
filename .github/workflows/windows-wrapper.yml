@@ -31,7 +31,11 @@ jobs:
       matrix:
         shell: [powershell, pwsh]
     steps:
-      - uses: actions/checkout@v4
+      # Pinned to a commit (v4.4.0): a tag can be moved. The job runs pull request code with read-only permissions and
+      # needs no git credentials after the checkout, so none are kept in the repository's git config.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       # shell: cannot take a matrix value (actionlint rejects it), so each shell has a step of its own.
       - name: Check apksim.ps1 against a stand-in docker (powershell)
         if: matrix.shell == 'powershell'
