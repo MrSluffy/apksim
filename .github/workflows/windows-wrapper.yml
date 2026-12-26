@@ -1,0 +1,37 @@
+# apksim.ps1, the Windows wrapper around the Linux image (docs/windows.md): scripts/windows-check.ps1 runs it against a
+# stand-in for docker and compares the arguments it would have given docker (-e, -v and -- reach apksim, outputs that do
+# not exist yet are translated, folders outside the current one are mounted read-only). No Docker, image or secret is
+# used, so it costs a minute. Windows PowerShell 5.1 (what Windows ships) and PowerShell 7 (pwsh) both run it, because
+# they parse a command line alike for this script but not in every detail. Not a required check.
+name: windows-wrapper
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apksim.ps1'
+      - 'scripts/windows-check.ps1'
+      - '.github/workflows/windows-wrapper.yml'
+  pull_request:
+    paths:
+      - 'apksim.ps1'
+      - 'scripts/windows-check.ps1'
+      - '.github/workflows/windows-wrapper.yml'
+  workflow_dispatch:
+concurrency:
+  group: windows-wrapper-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  windows-wrapper:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check apksim.ps1 against a stand-in docker (${{ matrix.shell }})
+        shell: ${{ matrix.shell }}
+        run: ./scripts/windows-check.ps1

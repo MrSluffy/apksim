@@ -476,6 +476,17 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   in-process; a prototype), `corpus.md` (the offline app corpus: what it checks, how to add an app, the findings and
   which are real), `stub-census.tsv` and `stub-census-registered.txt` (generated: every framework native and what
   covers it; `scripts/stub-census.sh`).
+- `apksim.ps1`, `scripts/windows-check.ps1`, `.github/workflows/windows-wrapper.yml`: Windows (docs/windows.md). `apksim.ps1`
+  runs the Linux image in Docker Desktop and translates paths. It has no `param` block: PowerShell would match `-e`,
+  `-v` and `-d` to its common parameters and drop `--`, so `-Port` and `-Apps` are read from `$args` and the rest goes
+  to apksim as it came. `windows-check.ps1` runs it as a child process (a command line is parsed differently from a call
+  with an array) against a stand-in for docker (`APKSIM_DOCKER`) that records its arguments, and compares them: `-e`,
+  `-v` and `--` arrive unchanged, `--shot`/`--xml` values that do not exist yet are translated and their folder created,
+  an output outside the current folder is refused, a folder outside it is mounted `:ro`, and only the current folder is
+  read-write. Run against the script before this change, it failed on the first three. `windows-wrapper` runs it on
+  `windows-latest` under Windows PowerShell 5.1 and PowerShell 7 when one of the three files changes (not required;
+  it needs no Docker, image or secret). A real engine was run for the headless `--shot` and `serve` only; `instrument`,
+  `control` and `pull` were not.
 - `website/`, `scripts/docs-site.py`, `.github/workflows/docs.yml`: the documentation site
   (https://apksim.dev, Zensical with the Material theme, on Firebase Hosting in the Google Cloud project
   `apksim`: `website/firebase.json`). `README.md` is a concise summary pointing to the site; the site's pages come
