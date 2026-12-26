@@ -11,14 +11,21 @@
   .\apksim.ps1 shell                               shell in the image
 
   Only -Port and -Apps are read here. Every other argument, including -e, -v and --, goes to apksim unchanged (this
-  script has no param block, so PowerShell's own common parameters do not match them).
+  script has no param block, so PowerShell's own common parameters do not match them). From a PowerShell prompt, quote
+  what PowerShell would read itself: a.B,c.D is a list and a bare -- is dropped, so write
+    .\apksim.ps1 instrument app.apk test.apk -e class 'a.B,c.D' '--' --device tablet
+  (powershell -File, and a call from cmd, need no quoting). Both operands of -e stay as typed, also when one names a
+  file or folder here.
+  One port: -Port N, `serve --port N` and `control --control N` are the same thing (two different ports are refused).
+  --bind and --token for serve, and --control-bind for control, are set here and refused.
 
   Environment: APKSIM_IMAGE (default ghcr.io/aglose/apksim:latest; pin a release for CI),
                APKSIM_CACHE_VOLUME (default apksim-cache: translated classes and app data survive between runs),
                APKSIM_DOCKER (default docker; another client, or a stand-in in scripts/windows-check.ps1).
-  Paths: the current folder is mounted read-write at /work, so the app can write there. An existing file or folder
-  elsewhere has its folder mounted read-only. The values of --shot and --xml must be under the current folder (their
-  parent folder is created).
+  Paths: the current folder is mounted at /work and the app can write there, so run in a folder that holds only files you
+  mean to share. `serve` mounts it read-only. This script, when it is inside the current folder, is mounted read-only
+  over itself. An existing file or folder elsewhere has its folder mounted read-only. The values of --shot and --xml
+  must be under the current folder (their parent folder is created).
   No native window on Windows: use `serve` for an interactive view.
 #>
 
@@ -36,7 +43,10 @@ $Apps = $null
 $Rest = New-Object System.Collections.Generic.List[string]
 for ($i = 0; $i -lt $args.Count; $i++) {
   $a = [string]$args[$i]
-  if ($a -ieq '-Port' -and $i + 1 -lt $args.Count) { $Port = [int]$args[++$i] }
+  if ($a -ieq '-Port' -and $i + 1 -lt $args.Count) {
+    $Port = [int]$args[++$i]
+    if ($Port -lt 1 -or $Port -gt 65535) { throw "-Port needs a port number (1-65535), not '$Port'." }
+  }
   elseif ($a -ieq '-Apps' -and $i + 1 -lt $args.Count) { $Apps = [string]$args[++$i] }
   else { $Rest.Add($a) }
 }
@@ -57,6 +67,8 @@ if ($LASTEXITCODE -ne 0) { throw 'The Docker engine is not running. Start Docker
 $ErrorActionPreference = 'Stop'
 
 $Cwd = [IO.Path]::GetFullPath((Get-Location).ProviderPath).TrimEnd('\')
+# This script: inside the current folder it would be reachable from the container, so it is mounted read-only over itself.
+$ScriptFull = [IO.Path]::GetFullPath($PSCommandPath)
 # Mounts for existing paths outside the current folder: folder on the host -> /mnt/N, read-only.
 $script:Mounts = [ordered]@{}
 
@@ -106,11 +118,59 @@ function Convert-Input([string]$value) {
   return $value
 }
 
+# What the wrapper sets for a subcommand. A port in apksim's own form is -Port (one port, published and passed on). A bind
+# address or a token would undo what the wrapper protects (loopback only, a token), so those are refused.
+$ManagedPort = @{ serve = '--port'; control = '--control' }
+$ManagedRefused = @{
+  serve = @{
+    '--bind' = 'serve listens on 0.0.0.0 inside the container and is published on 127.0.0.1 only'
+    '--token' = 'serve takes the token in %LOCALAPPDATA%\apksim\serve-token'
+  }
+  control = @{ '--control-bind' = 'the control port is published on 127.0.0.1 only' }
+}
+
+function Resolve-ManagedOptions([string]$cmd, [string[]]$list) {
+  $portOption = $ManagedPort[$cmd]
+  $refused = $ManagedRefused[$cmd]
+  $keep = New-Object System.Collections.Generic.List[string]
+  for ($i = 0; $i -lt $list.Count; $i++) {
+    $a = $list[$i]
+    if ($a -ceq '-e') {   # both operands are literal: a key or value is not an option of ours
+      $keep.Add($a)
+      for ($k = 0; $k -lt 2 -and $i + 1 -lt $list.Count; $k++) { $keep.Add($list[++$i]) }
+      continue
+    }
+    $name = ($a -split '=', 2)[0]
+    if ($name -ceq $portOption) {
+      $text = ''
+      if ($a.Contains('=')) { $text = $a.Substring($name.Length + 1) }
+      elseif ($i + 1 -lt $list.Count) { $text = $list[++$i] }
+      $n = 0
+      if (-not [int]::TryParse($text, [ref]$n) -or $n -lt 1 -or $n -gt 65535) {
+        throw "$portOption needs a port number (1-65535), not '$text'."
+      }
+      if ($script:Port -ne 0 -and $script:Port -ne $n) { throw "-Port $($script:Port) and $portOption $n name different ports." }
+      $script:Port = $n
+    } elseif ($refused -and $refused.ContainsKey($name)) {
+      throw "$name is set by apksim.ps1 ($($refused[$name]))."
+    } else {
+      $keep.Add($a)
+    }
+  }
+  return , $keep.ToArray()
+}
+
 # One argument: an output option's value is created and translated, an existing path is mounted, the rest is untouched.
+# Both operands of -e (a key and a value) are passed as typed: a key named like a folder here is still a key.
 function Convert-Arguments([string[]]$list) {
   $out = New-Object System.Collections.Generic.List[string]
   for ($i = 0; $i -lt $list.Count; $i++) {
     $a = $list[$i]
+    if ($a -ceq '-e') {
+      $out.Add($a)
+      for ($k = 0; $k -lt 2 -and $i + 1 -lt $list.Count; $k++) { $out.Add($list[++$i]) }
+      continue
+    }
     if ($a.StartsWith('-')) {
       $eq = $a.IndexOf('=')
       if ($eq -gt 0 -and ($OutputOptions -contains $a.Substring(0, $eq))) {
@@ -133,8 +193,11 @@ function Invoke-Docker([string[]]$DockerArgs) {
   exit $LASTEXITCODE
 }
 
-function New-RunArgs([string[]]$Extra, [string[]]$AppArgs, [string]$Entrypoint) {
-  $a = @('run', '--rm', '--init', '-v', "${Cwd}:/work", '-v', "${CacheVolume}:${CacheMount}")
+function New-RunArgs([string[]]$Extra, [string[]]$AppArgs, [string]$Entrypoint, [switch]$ReadOnlyWork) {
+  $work = if ($ReadOnlyWork) { "${Cwd}:/work:ro" } else { "${Cwd}:/work" }
+  $a = @('run', '--rm', '--init', '-v', $work, '-v', "${CacheVolume}:${CacheMount}")
+  # A writable /work holds this script when it is run from the folder: put a read-only mount over the file.
+  if (-not $ReadOnlyWork -and (Test-Under $ScriptFull)) { $a += @('-v', "${ScriptFull}:$(Get-ContainerRelative $ScriptFull):ro") }
   foreach ($m in $script:Mounts.GetEnumerator()) { $a += @('-v', "$($m.Key):$($m.Value):ro") }
   $a += $Extra
   if ($Entrypoint) { $a += @('--entrypoint', $Entrypoint) }
@@ -150,6 +213,7 @@ switch ($Cmd) {
   'shell' { Invoke-Docker (New-RunArgs @('-it') @() 'bash') }
 
   'serve' {
+    $Tail = Resolve-ManagedOptions 'serve' $Tail
     if ($Port -eq 0) { $Port = 8080 }
     $state = Join-Path $env:LOCALAPPDATA 'apksim'
     New-Item -ItemType Directory -Force -Path $state | Out-Null
@@ -168,7 +232,8 @@ switch ($Cmd) {
     if (-not $env:APKSIM_NO_BROWSER) {
       Start-Job -ScriptBlock { param($u) Start-Sleep 6; Start-Process $u } -ArgumentList "http://127.0.0.1:$Port/?token=$token" | Out-Null
     }
-    Invoke-Docker (New-RunArgs $extra $serveArgs $null)
+    # Read-only: serve needs to read the catalog from here, and an app it runs must not be able to write to this folder.
+    Invoke-Docker (New-RunArgs $extra $serveArgs $null -ReadOnlyWork)
   }
 
   'instrument' {
@@ -177,6 +242,7 @@ switch ($Cmd) {
   }
 
   'control' {
+    $Tail = Resolve-ManagedOptions 'control' $Tail
     if ($Port -eq 0) { $Port = 7400 }
     $conv = Convert-Arguments $Tail
     $extra = @('-p', "127.0.0.1:${Port}:${Port}")

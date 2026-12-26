@@ -23,10 +23,23 @@ tests, and `apksim serve` gives an interactive session in your browser. There is
 ```
 
 - **Arguments.** Only `-Port` and `-Apps` are read by the script. Everything else, including `-e`, `-v` and `--`, goes to
-  apksim unchanged.
-- **Files.** The current folder is mounted read-write at `/work`, so the app can write anywhere in it. An existing file
-  or folder outside it has its folder mounted read-only at `/mnt/N`. Paths in the current folder are translated whether
-  or not they exist yet (`out\app.png` becomes `/work/out/app.png`).
+  apksim unchanged. Both operands of `-e` stay as typed, also when one names a file or folder in the current folder.
+- **At a PowerShell prompt, quote what PowerShell reads itself.** Unquoted, `a.B,c.D` is a list (Docker gets
+  `a.B c.D`) and a bare `--` is dropped:
+
+  ```powershell
+  .\apksim.ps1 instrument app.apk test.apk -e class 'a.B,c.D' '--' --device tablet
+  ```
+
+  `powershell -File .\apksim.ps1 ...`, a call from `cmd`, and CI need no quoting.
+- **Files.** The current folder is mounted at `/work`, so the app can write anywhere in it: run in a dedicated folder
+  that holds only files you mean to share. `serve` mounts it read-only. When `apksim.ps1` is inside the current folder
+  it is mounted read-only over itself, so the app cannot change the script. An existing file or folder outside the
+  current folder has its folder mounted read-only at `/mnt/N`. Paths in the current folder are translated whether or
+  not they exist yet (`out\app.png` becomes `/work/out/app.png`).
+- **One port.** `-Port N`, `serve --port N` and `control --control N` are the same setting: the port the container uses
+  and the one published on `127.0.0.1`. Two different ports are refused. `serve --bind` and `--token`, and `control
+  --control-bind`, are set by the script and refused.
 - **Outputs.** The values of `--shot` and `--xml` must be under the current folder; their parent folder is created.
   Run from the folder the output should go to. `--shot=PATH` is passed on as `--shot PATH`: the launcher takes an
   option's value as a separate argument only.
@@ -41,11 +54,12 @@ tests, and `apksim serve` gives an interactive session in your browser. There is
 
 ## What was run
 
-On Windows x64, Docker Desktop 27.5.1 (WSL2), Windows PowerShell 5.1: a headless run with `--shot`, and `serve` with
-a catalog folder and an uploaded APK. `scripts/windows-check.ps1` checks the arguments the script gives docker, against
-a stand-in for docker, on Windows PowerShell 5.1 and PowerShell 7 in CI (`.github/workflows/windows-wrapper.yml`).
-`instrument`, `control` and `pull` have not been run against a real Docker engine. Windows on ARM and Podman are not
-tried.
+On Windows x64, Docker Desktop 27.5.1 (WSL2), Windows PowerShell 5.1: a headless run with `--shot`, `serve` (including
+`--port` and a read-only `/work`) with a catalog folder and an uploaded APK, and `control` (a write to `apksim.ps1`
+from inside the container fails, a write elsewhere in `/work` works). `scripts/windows-check.ps1` checks the arguments
+the script gives docker, against a stand-in for docker, from `-File` and from `-Command` on Windows PowerShell 5.1 and
+PowerShell 7 in CI (`.github/workflows/windows-wrapper.yml`). `instrument` and `pull` have not been run against a real
+Docker engine. Windows on ARM and Podman are not tried.
 
 ## Limits
 
